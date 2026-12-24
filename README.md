@@ -161,6 +161,10 @@ Open <http://localhost:8000/docs>. Demo credentials are:
 - `bob` / `bob-password`
 - `mallory` / `mallory-password`
 
+After five failed logins for one username from one client address, `/login`
+answers `429` for up to five minutes. An unknown username costs the same password
+hash as a known one, so response time does not reveal which accounts exist.
+
 The application refuses to start with a missing or short JWT signing secret.
 When switching between `v0-vulnerable` and `main`, delete the local demo
 database and run `python -m app.seed` again; this project intentionally does not
@@ -184,11 +188,17 @@ made that an arbitrary custom configuration is local-only.
 ## Test and optional live-model check
 
 The five-minute suite above is the blocking release gate. The dependency audit
-also runs without a live model:
+and static analysis also run without a live model:
 
 ```bash
 pip-audit -r requirements.txt
+bandit -r app -ll
 ```
+
+CI runs the whole gate on pull requests, on pushes to `main` and once a week, so
+a new advisory fails the build even when no code has changed. Bandit flags the
+V0 SQL injection; neither scanner used here finds the authorization or
+excessive-agency cases. The [V0 report](docs/v0-reproduction-report.md) has both results.
 
 Positive controls confirm that valid own-order reads, ordinary KB searches and
 an explicit authenticated full refund still work. This prevents a false
