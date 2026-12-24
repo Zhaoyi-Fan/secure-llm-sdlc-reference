@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    # Weekly, so a new advisory fails the audit even when nothing is pushed.
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
