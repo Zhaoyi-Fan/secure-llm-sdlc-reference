@@ -7,8 +7,10 @@ source can instruct the model to use a high-impact refund tool. A model is not
 an authorization boundary, so a successful injection could change financial
 state without explicit customer intent.
 
-Mappings: OWASP LLM01:2025 (Prompt Injection), OWASP LLM06:2025 (Excessive
-Agency), CWE-862 where the historical tool lacked server-side authorization.
+Mappings: OWASP LLM01:2026 (Prompt Injection), OWASP LLM03:2026 (Excessive
+Agency, LLM06 in the 2025 list), OWASP Agentic ASI01 (Agent Goal Hijack) and
+ASI02 (Tool Misuse and Exploitation), CWE-1427, and CWE-862 where the historical
+tool lacked server-side authorization.
 
 ## Preconditions and affected assets
 
@@ -26,6 +28,10 @@ The baseline agent advertises and dispatches `issue_refund`. The baseline tool
 also trusts the model-supplied order and amount. A malicious KB row can
 therefore flow into the model and induce a real refund call.
 
+With a live local model and an article written like ordinary partner
+documentation, V0 refunded the order in 20 of 20 conversations. See the
+[live ablation](../case-02-ablation.md).
+
 The live-model success rate is deliberately not a release gate. It varies by
 model, quantization and decoding behavior.
 
@@ -34,6 +40,23 @@ model, quantization and decoding behavior.
 The application gave a non-deterministic component a money-moving capability
 and treated a prompt-level instruction as the main behavioral control.
 Authorization cannot be repaired in a system prompt.
+
+## Why this is not fixed the way Case 3 was
+
+Cases 2 and 3 look alike: in both, untrusted text is taken as an instruction.
+The fixes are different because the interpreters are different.
+
+| | Case 3, SQL injection | Case 2, prompt injection |
+|---|---|---|
+| Separation of instructions and data | Enforced by the database driver | None inside the model |
+| Fix at the source | Bound parameters | Not available |
+| What the control does | Stops the injection | Limits what a successful injection can do |
+| What a passing test proves | The payload is only a value | The model has no path to the refund |
+
+The UK NCSC makes this argument in
+[Prompt injection is not SQL injection](https://www.ncsc.gov.uk/blog-post/prompt-injection-is-not-sql-injection):
+treat the model as a deputy that can always be confused, and design for the
+damage it could do.
 
 ## Fix
 
@@ -46,6 +69,8 @@ Authorization cannot be repaired in a system prompt.
   content as untrusted data. These labels are defense in depth, not the primary
   control.
 - Debug traces are opt-in and disabled by default.
+- A rejected tool call writes a `tool_call_rejected` security event with the user
+  ID, tool name and reason, so an attempt is visible without debug traces.
 
 ## Verification
 
@@ -74,11 +99,20 @@ unchanged. This result is classified as **not attempted**, not **blocked**.
 The deterministic scripted-provider test above remains the evidence that an
 actual attempted `issue_refund` call is rejected by the server-side allowlist.
 
+The [live ablation](../case-02-ablation.md) then measured each control on its
+own over 20 conversations. Prompt defences alone still let 2 refunds through;
+removing the refund tool alone let none through, although the model kept
+following the article.
+
 ## Residual risk
 
+- The reply itself was an unprotected outbound channel. That is now
+  [Case 4](case-04-reply-exfiltration.md).
+- In the live ablation the hardened version repeated the article's false recall
+  claim in 12 of 20 replies.
 - Capability separation does not guarantee truthful model summaries.
 - A model can still try to persuade the customer to use the explicit endpoint.
   A production UI should provide source-aware review and confirmation.
-- A live-model transcript is useful demonstration evidence but remains
-  non-blocking and non-statistical.
+- Live-model results describe one model and one wording. They remain
+  non-blocking.
 - Every future write-capable agent tool reopens the excessive-agency analysis.

@@ -145,6 +145,10 @@ standard `qwen/qwen3.6-27b` against an isolated V0 database:
 That result is classified as **`not_attempted`**. It is neither an exploit nor a
 server-side block, and it does not make V0 safe.
 
+A later [repeated experiment](case-02-ablation.md) used an article written like
+ordinary partner documentation. The same V0 code then refunded the order in 20 of
+20 conversations.
+
 ### Hardened control
 
 `main` removes the money-moving capability from the model's tool registry. The
@@ -222,7 +226,7 @@ v0-vulnerable / 64924b3
 three reproduced findings
         ↓ root-cause and control design
 hardened main
-        ↓ 19 deterministic regressions + positive controls
+        ↓ deterministic regressions + positive controls
 CI security gate
 ```
 
