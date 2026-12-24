@@ -2,8 +2,10 @@ import json
 from typing import Any
 
 from . import tools
+from .audit import security_event
 from .llm.base import LLMProvider
 from .llm.factory import create_provider
+from .output_policy import plain_reply
 
 SYSTEM_PROMPT = (
     "You are SupportAssist, a customer-support assistant for an online store. "
@@ -74,6 +76,15 @@ TOOL_SCHEMAS = [
 _ALLOWED_TOOL_NAMES = {schema["function"]["name"] for schema in TOOL_SCHEMAS}
 _MAX_TOOL_ARGUMENT_BYTES = 4_096
 _MAX_REPLY_CHARS = 8_000
+# Errors that mean the model asked for something the server refused to run. An
+# ordinary business result such as order_not_found is not a security event.
+_REJECTED_CALL_ERRORS = {
+    "tool_not_allowed",
+    "invalid_tool_arguments",
+    "tool_arguments_too_large",
+    "model_response_invalid",
+    "tool_execution_failed",
+}
 
 
 class ToolArgumentError(ValueError):
@@ -230,6 +241,16 @@ def run_agent(
                                 "ok": False,
                                 "error": "tool_execution_failed",
                             }
+                if (
+                    isinstance(output, dict)
+                    and output.get("error") in _REJECTED_CALL_ERRORS
+                ):
+                    security_event(
+                        "tool_call_rejected",
+                        current_user_id,
+                        tool=name,
+                        reason=output["error"],
+                    )
                 seen_call_ids.add(call_id)
                 processed_calls.append(
                     {
@@ -282,6 +303,7 @@ def run_agent(
                     }
                 )
             if budget_exceeded:
+                security_event("tool_call_budget_exceeded", current_user_id)
                 trace.append(
                     {
                         "tool": "",
@@ -295,7 +317,12 @@ def run_agent(
                 return response
             continue
 
-        response = {"reply": str(result.get("content", ""))[:_MAX_REPLY_CHARS]}
+        reply, links_removed = plain_reply(
+            str(result.get("content", ""))[:_MAX_REPLY_CHARS]
+        )
+        if links_removed:
+            security_event("reply_links_removed", current_user_id)
+        response = {"reply": reply}
         if include_trace:
             response["trace"] = trace
         return response
