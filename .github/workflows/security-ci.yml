@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    # Weekly, so a new advisory fails the audit even when nothing is pushed.
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,6 +44,9 @@ jobs:
 
       - name: Audit runtime dependencies
         run: python -m pip_audit -r requirements.txt --progress-spinner off
+
+      - name: Run static analysis at medium severity and above
+        run: python -m bandit -r app -ll
 
       - name: Check out reviewed source triage scanner
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

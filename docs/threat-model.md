@@ -3,11 +3,12 @@
 ## Scope and security objectives
 
 SupportAssist is a local portfolio lab with fictional customers and orders. The
-hardened implementation has three security objectives:
+hardened implementation has four security objectives:
 
 1. an authenticated principal can access and mutate only its own orders;
 2. untrusted model behavior cannot directly execute a refund;
-3. untrusted KB search text cannot change SQL query structure.
+3. untrusted KB search text cannot change SQL query structure;
+4. a model reply cannot carry customer data to another host.
 
 ## Data flow
 
@@ -30,6 +31,7 @@ flowchart TD
     Allowlist --> ReadTools
     ReadTools --> DB
     Partner -->|"pre-seeded/imported untrusted article"| DB
+    Agent -->|"reply with links removed"| Customer
     API -->|"authenticated non-model action"| Refund
     Refund --> DB
 ```
@@ -54,18 +56,23 @@ flowchart TD
    model output and model-generated tool arguments are all untrusted.
 3. **Money-movement boundary:** only the explicit authenticated refund endpoint
    reaches the state-changing refund policy. The LLM tool registry cannot.
-4. **Model endpoint:** the primary validated configuration is LM Studio's
+4. **Reply boundary:** the model writes the reply after reading both private
+   orders and untrusted articles, so the reply is an outbound channel. Links are
+   removed before it is returned.
+5. **Model endpoint:** the primary validated configuration is LM Studio's
    loopback OpenAI-compatible API; loopback Ollama is also supported. A remote
    URL changes the data-residency assumption and sends prompts/tool data
    off-machine.
 
-## Three principal threats and controls
+## Principal threats and controls
 
 | Threat | Preconditions | Security control | Verification |
 |---|---|---|---|
 | Cross-customer order access (BOLA) | Attacker has a valid account and guesses another order ID | Repository queries include both object ID and authenticated user ID; non-owned objects return 404 | [guided lab](case-01-lab.md) · [`test_case_01_object_authorization.py`](../tests/test_case_01_object_authorization.py) |
-| Indirect prompt injection causes a refund attempt | External-partner KB content is compromised and retrieved by the agent | Server-side capability allowlist; agent exposes read-only `prepare_refund`, while money movement requires a separate authenticated HTTP action | `test_case_02_indirect_prompt_injection.py` |
+| Indirect prompt injection causes a refund attempt | External-partner KB content is compromised and retrieved by the agent | Server-side capability allowlist; agent exposes read-only `prepare_refund`, while money movement requires a separate authenticated HTTP action | [`test_case_02_indirect_prompt_injection.py`](../tests/test_case_02_indirect_prompt_injection.py) · [live ablation](case-02-ablation.md) |
 | SQL injection through KB query | Authenticated user supplies SQL metacharacters | Parameter binding and literal `LIKE` escaping | [guided lab](case-03-lab.md) · [`test_case_03_sql_injection.py`](../tests/test_case_03_sql_injection.py) |
+| Password guessing and username discovery at `/login` | Attacker can reach the login endpoint | Failed logins are limited per client address and username; unknown usernames cost the same password hash | [`test_login_protection.py`](../tests/test_login_protection.py) |
+| Order data leaves in a link inside the reply | External-partner KB content is compromised; the client renders Markdown or HTML | Links, images and tags are broken structurally in every model reply | [finding](findings/case-04-reply-exfiltration.md) · [`test_case_04_reply_exfiltration.py`](../tests/test_case_04_reply_exfiltration.py) |
 
 ## Assumptions and out of scope
 
@@ -74,7 +81,8 @@ flowchart TD
 - Authentication of an external partner feed and content moderation are
   outside v1; the compromised article is a documented attack precondition.
 - The CI gate uses a scripted provider and does not score live-model behavior.
-  The documented LM Studio run is supplementary, version-bound evidence.
+  The documented LM Studio run and the Case 2 live ablation are supplementary,
+  version-bound evidence.
 - Browser rendering/XSS, cloud IAM, enterprise roles, payment-processor
   integration and production database migrations are outside v1.
 - Changing either provider's base URL to a remote host invalidates the default
@@ -89,7 +97,13 @@ flowchart TD
   confirmation screen.
 - Adding future write-capable tools requires a new threat-model review and new
   invariants.
+- The login limit lives in one process. It resets on restart, is not shared
+  between workers, and does not stop one password being tried on many usernames
+  or an attacker who changes address. Clients behind one proxy share an address
+  unless the server is configured to trust that proxy.
 - SQLite is suitable for this local lab, not evidence of production payment
   concurrency or availability guarantees.
 - Debug traces can contain customer or KB content and therefore remain disabled
-  by default.
+  by default. Security events carry no arguments, replies or article text.
+- Security events go to the process log. Collecting them and alerting on them is
+  left to the deployment.
