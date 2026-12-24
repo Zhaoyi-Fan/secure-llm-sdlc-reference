@@ -3,12 +3,18 @@ from typing import Annotated
 
 import httpx
 import jwt
-from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import tools
 from .agent import run_agent
-from .auth import authenticate, create_token, decode_token, validate_auth_config
+from .auth import (
+    authenticate,
+    create_token,
+    decode_token,
+    login_throttle,
+    validate_auth_config,
+)
 from .config import settings, validate_llm_config
 from .db import get_conn
 
@@ -90,10 +96,19 @@ def _checked(result: dict) -> dict:
 
 
 @app.post("/login")
-def login(req: LoginRequest):
+def login(req: LoginRequest, request: Request):
+    client = request.client.host if request.client else "unknown"
+    retry_after = login_throttle.reserve(client, req.username)
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="too many failed logins",
+            headers={"Retry-After": str(retry_after)},
+        )
     user = authenticate(req.username, req.password)
     if user is None:
         raise HTTPException(status_code=401, detail="bad credentials")
+    login_throttle.clear(client, req.username)
     try:
         token = create_token(user["id"], user["username"])
     except RuntimeError as exc:

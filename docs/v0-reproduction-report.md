@@ -208,12 +208,30 @@ was run at reviewed commit
 | hardened `main/app` | 0 | 0 | 0 | 3 | 0 |
 
 The three informational findings are `.env` configuration references. The
-scanner did **not** discover or verify remediation of these cases:
+scanner did **not** discover or verify remediation of any of the three cases.
+It misses the V0 SQL injection because V0 splits its SQL verb and interpolation
+across adjacent strings, outside the scanner's current single-f-string pattern.
 
-- BOLA requires identity/object-policy reasoning;
-- excessive agency requires model-capability and trust-boundary analysis; and
-- V0 splits its SQL verb and interpolation across adjacent strings, outside
-  the scanner's current single-f-string pattern.
+[Bandit](https://github.com/PyCQA/bandit) `1.9.4` was run against the same two
+snapshots on 2026-12-24:
+
+| Target | High | Medium | Low | Errors | `bandit -r app -ll` |
+|---|---:|---:|---:|---:|---|
+| `v0-vulnerable/app` | 0 | 1 | 1 | 0 | exit 1 |
+| hardened `main/app` | 0 | 0 | 1 | 0 | exit 0 |
+
+- The medium finding is the Case 3 SQL injection: `B608` at `app/tools.py:53`,
+  reported with low confidence. It is absent from `main`.
+- The low finding in both snapshots is a false positive: `B105` reads the
+  `"bearer"` token type in the login response as a hardcoded password.
+
+CI runs `bandit -r app -ll`, which fails on medium or high severity at any
+confidence. A confidence filter would have hidden the SQL injection.
+
+Neither tool found the other two cases:
+
+- BOLA requires identity/object-policy reasoning; and
+- excessive agency requires model-capability and trust-boundary analysis.
 
 This limitation is part of the AppSec result: automated triage complements, but
 does not replace, threat modelling, code review and targeted dynamic tests.
